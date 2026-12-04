@@ -10,7 +10,7 @@ import { StarButton } from "@/components/StarButton";
 import { cn } from "@/lib/cn";
 import type { PackageSummary } from "@/types";
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 24;
 const SORTS = [
   { value: "updated", label: "最新" },
   { value: "stars", label: "收藏" },
@@ -31,30 +31,53 @@ export function SearchPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef(1);
-  const hasMoreRef = useRef(true);
+  const hasMoreRef = useRef(false);
   const loadingRef = useRef(false);
+  const requestIdRef = useRef(0);
   const filterRef = useRef({ q, category, type, sort });
 
-  pageRef.current = pageRef.current; // keep
-  hasMoreRef.current = hasMore;
   filterRef.current = { q, category, type, sort };
 
   const fetchPage = (p: number, append: boolean) => {
+    const reqId = ++requestIdRef.current;
     loadingRef.current = true;
-    if (append) setLoadingMore(true); else setLoading(true);
+    setLoadMoreError(false);
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      hasMoreRef.current = false;
+      setHasMore(false);
+      setLoading(true);
+      setLoadingMore(false);
+    }
     const f = filterRef.current;
     api.searchPackages({ q: f.q, category: f.category, type: f.type, sort: f.sort, page: p, page_size: PAGE_SIZE })
       .then((result) => {
+        if (reqId !== requestIdRef.current) return;
         const newItems = result.items ?? [];
-        setItems((prev) => append ? [...prev, ...newItems] : newItems);
+        pageRef.current = p;
+        setItems((prev) => {
+          if (!append) return newItems;
+          const seen = new Set(prev.map((it) => it.name));
+          const deduped = newItems.filter((it) => !seen.has(it.name));
+          return [...prev, ...deduped];
+        });
         setTotal(result.total ?? 0);
-        setHasMore(result.has_more ?? false);
+        const nextHasMore = Boolean(result.has_more) && newItems.length > 0;
+        hasMoreRef.current = nextHasMore;
+        setHasMore(nextHasMore);
       })
-      .catch((e) => toast(e.message, "error"))
+      .catch((e) => {
+        if (reqId !== requestIdRef.current) return;
+        if (append) setLoadMoreError(true);
+        toast(e.message, "error");
+      })
       .finally(() => {
+        if (reqId !== requestIdRef.current) return;
         loadingRef.current = false;
         setLoading(false);
         setLoadingMore(false);
@@ -65,24 +88,26 @@ export function SearchPage() {
   useEffect(() => {
     pageRef.current = 1;
     fetchPage(1, false);
+    return () => {
+      requestIdRef.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, category, type, sort]);
 
-  // Infinite scroll observer
+  // Infinite scroll observer: re-attach after each page finishes so tall viewports continue loading
   useEffect(() => {
+    if (!hasMore || loading || loadingMore || loadMoreError) return;
     const sentinel = sentinelRef.current;
     if (!sentinel) return;
     const observer = new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting && hasMoreRef.current && !loadingRef.current) {
-        const next = pageRef.current + 1;
-        pageRef.current = next;
-        fetchPage(next, true);
+      if (entries[0]?.isIntersecting && hasMoreRef.current && !loadingRef.current) {
+        fetchPage(pageRef.current + 1, true);
       }
     }, { rootMargin: "300px" });
     observer.observe(sentinel);
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [hasMore, loading, loadingMore, loadMoreError, items.length]);
 
   const isSearching = Boolean(q || category || type);
   const applyCategory = (value: string) => {
@@ -200,9 +225,19 @@ export function SearchPage() {
             ))}
           </div>
 
-          {/* 加载更多 / 哨兵 */}
+          {/* 加载更多状态 */}
           {loadingMore && <div className="py-4 text-center"><Spinner /></div>}
-          {!hasMore && items.length > 0 && (
+          {loadMoreError && hasMore && !loadingMore && (
+            <div className="py-4 text-center">
+              <button
+                onClick={() => fetchPage(pageRef.current + 1, true)}
+                className="text-xs text-primary hover:underline"
+              >
+                加载更多失败，点击重试
+              </button>
+            </div>
+          )}
+          {!hasMore && !loading && items.length > 0 && (
             <p className="py-4 text-center text-xs text-muted-foreground">没有更多了</p>
           )}
           {items.length === 0 && !loading && (
@@ -212,10 +247,10 @@ export function SearchPage() {
               {isSearching && <div className="mt-3"><button onClick={reset} className="text-primary underline">清除筛选</button></div>}
             </div>
           )}
-          {/* 哨兵节点触发无限滚动 */}
-          <div ref={sentinelRef} className="h-1" />
         </>
       )}
+      {/* 哨兵节点触发无限滚动（始终挂载，避免首次加载切换 Spinner 导致脱离观察） */}
+      <div ref={sentinelRef} className="h-1" />
     </div>
   );
 }
