@@ -1,0 +1,179 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "prompts-glue.fullname" . }}
+  labels:
+    {{- include "prompts-glue.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "prompts-glue.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "prompts-glue.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "prompts-glue.serviceAccountName" . }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ .Chart.Name }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            {{- if .Values.ports.api.enabled }}
+            - name: api
+              containerPort: {{ .Values.ports.api.containerPort }}
+              protocol: TCP
+            {{- end }}
+            {{- if .Values.ports.web.enabled }}
+            - name: web
+              containerPort: {{ .Values.ports.web.containerPort }}
+              protocol: TCP
+            {{- end }}
+            {{- if .Values.ports.manager.enabled }}
+            - name: manager
+              containerPort: {{ .Values.ports.manager.containerPort }}
+              protocol: TCP
+            {{- end }}
+          {{- $envPrefix := default "HUB_" .Values.envPrefix }}
+          {{- $envItems := list }}
+          {{- if .Values.env }}
+            {{- range $key := keys .Values.env | sortAlpha }}
+              {{- $rendered := include "prompts-glue.envItem" (dict "name" (printf "%s%s" $envPrefix (upper $key)) "val" (index $.Values.env $key)) }}
+              {{- if $rendered }}
+                {{- $envItems = append $envItems $rendered }}
+              {{- end }}
+            {{- end }}
+          {{- end }}
+          {{- if .Values.customEnv }}
+            {{- range $key := keys .Values.customEnv | sortAlpha }}
+              {{- $rendered := include "prompts-glue.envItem" (dict "name" $key "val" (index $.Values.customEnv $key)) }}
+              {{- if $rendered }}
+                {{- $envItems = append $envItems $rendered }}
+              {{- end }}
+            {{- end }}
+          {{- end }}
+          {{- if $envItems }}
+          env:
+            {{- range $envItems }}
+            {{- . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          {{- with .Values.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if .Values.livenessProbe.enabled }}
+          livenessProbe:
+            {{- omit .Values.livenessProbe "enabled" | toYaml | nindent 12 }}
+          {{- end }}
+          {{- if .Values.readinessProbe.enabled }}
+          readinessProbe:
+            {{- omit .Values.readinessProbe "enabled" | toYaml | nindent 12 }}
+          {{- end }}
+          {{- if .Values.startupProbe.enabled }}
+          startupProbe:
+            {{- omit .Values.startupProbe "enabled" | toYaml | nindent 12 }}
+          {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if or .Values.persistence.enabled .Values.secretVolumes .Values.extraConfigMaps }}
+          volumeMounts:
+            {{- if .Values.persistence.enabled }}
+            - name: data
+              mountPath: {{ .Values.persistence.mountPath }}
+            {{- end }}
+            {{- range $idx, $item := .Values.secretVolumes }}
+            - name: {{ include "prompts-glue.volumeName" (dict "prefix" "secret" "name" $item.name "index" $idx) }}
+              mountPath: {{ $item.mountPath | quote }}
+              {{- if $item.subPath }}
+              subPath: {{ $item.subPath | quote }}
+              {{- end }}
+              readOnly: {{ if hasKey $item "readOnly" }}{{ $item.readOnly }}{{ else }}true{{ end }}
+            {{- end }}
+            {{- range $idx, $item := .Values.extraConfigMaps }}
+            - name: {{ include "prompts-glue.volumeName" (dict "prefix" "cm" "name" $item.name "index" $idx) }}
+              mountPath: {{ $item.mountPath | quote }}
+              {{- if $item.subPath }}
+              subPath: {{ $item.subPath | quote }}
+              {{- end }}
+              readOnly: {{ if hasKey $item "readOnly" }}{{ $item.readOnly }}{{ else }}true{{ end }}
+            {{- end }}
+          {{- end }}
+      {{- if or .Values.persistence.enabled .Values.secretVolumes .Values.extraConfigMaps }}
+      volumes:
+        {{- if .Values.persistence.enabled }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (printf "%s-data" (include "prompts-glue.fullname" .)) }}
+        {{- end }}
+        {{- range $idx, $item := .Values.secretVolumes }}
+        - name: {{ include "prompts-glue.volumeName" (dict "prefix" "secret" "name" $item.name "index" $idx) }}
+          secret:
+            secretName: {{ $item.name | quote }}
+            {{- if $item.defaultMode }}
+            defaultMode: {{ $item.defaultMode }}
+            {{- end }}
+            {{- if hasKey $item "optional" }}
+            optional: {{ $item.optional }}
+            {{- end }}
+            {{- if $item.items }}
+            items:
+              {{- toYaml $item.items | nindent 14 }}
+            {{- end }}
+        {{- end }}
+        {{- range $idx, $item := .Values.extraConfigMaps }}
+        - name: {{ include "prompts-glue.volumeName" (dict "prefix" "cm" "name" $item.name "index" $idx) }}
+          configMap:
+            name: {{ $item.name | quote }}
+            {{- if $item.defaultMode }}
+            defaultMode: {{ $item.defaultMode }}
+            {{- end }}
+            {{- if hasKey $item "optional" }}
+            optional: {{ $item.optional }}
+            {{- end }}
+            {{- if $item.items }}
+            items:
+              {{- toYaml $item.items | nindent 14 }}
+            {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

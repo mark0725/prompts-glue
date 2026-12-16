@@ -1,0 +1,47 @@
+{{- $fullName := include "prompts-glue.fullname" . -}}
+{{- $labels := include "prompts-glue.labels" . -}}
+{{- range $entry := list (dict "key" "api" "cfg" .Values.ingress.api "port" .Values.ports.api.servicePort) (dict "key" "web" "cfg" .Values.ingress.web "port" .Values.ports.web.servicePort) (dict "key" "manager" "cfg" .Values.ingress.manager "port" .Values.ports.manager.servicePort) }}
+{{- if $entry.cfg.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ printf "%s-%s" $fullName $entry.key | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: {{ $entry.key }}
+  {{- with $entry.cfg.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if $entry.cfg.className }}
+  ingressClassName: {{ $entry.cfg.className }}
+  {{- end }}
+  {{- if $entry.cfg.tls }}
+  tls:
+    {{- range $entry.cfg.tls }}
+    - hosts:
+        {{- range .hosts }}
+        - {{ . | quote }}
+        {{- end }}
+      secretName: {{ .secretName }}
+    {{- end }}
+  {{- end }}
+  rules:
+    {{- range $entry.cfg.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType | default "Prefix" }}
+            backend:
+              service:
+                name: {{ $fullName }}
+                port:
+                  number: {{ $entry.port }}
+          {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}

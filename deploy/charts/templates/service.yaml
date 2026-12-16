@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "prompts-glue.fullname" . }}
+  labels:
+    {{- include "prompts-glue.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    {{- if .Values.ports.api.enabled }}
+    - name: api
+      port: {{ .Values.ports.api.servicePort }}
+      targetPort: api
+      protocol: TCP
+    {{- end }}
+    {{- if .Values.ports.web.enabled }}
+    - name: web
+      port: {{ .Values.ports.web.servicePort }}
+      targetPort: web
+      protocol: TCP
+    {{- end }}
+    {{- if .Values.ports.manager.enabled }}
+    - name: manager
+      port: {{ .Values.ports.manager.servicePort }}
+      targetPort: manager
+      protocol: TCP
+    {{- end }}
+  selector:
+    {{- include "prompts-glue.selectorLabels" . | nindent 4 }}

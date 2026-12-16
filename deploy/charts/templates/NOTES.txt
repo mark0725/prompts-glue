@@ -1,0 +1,24 @@
+Prompts Glue 已部署：Release {{ .Release.Name }}（命名空间 {{ .Release.Namespace }}）
+
+服务地址（集群内）：
+{{- $svc := include "prompts-glue.fullname" . }}
+{{- if .Values.ports.api.enabled }}
+  - API:     http://{{ $svc }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.ports.api.servicePort }}
+{{- end }}
+{{- if .Values.ports.web.enabled }}
+  - Web:     http://{{ $svc }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.ports.web.servicePort }}
+{{- end }}
+{{- if .Values.ports.manager.enabled }}
+  - Manager: http://{{ $svc }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.ports.manager.servicePort }}
+{{- end }}
+
+本地端口转发调试：
+{{- if .Values.ports.web.enabled }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $svc }} 8081:{{ .Values.ports.web.servicePort }}
+{{- end }}
+{{- if .Values.ports.manager.enabled }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $svc }} 8082:{{ .Values.ports.manager.servicePort }}
+{{- end }}
+{{- if .Values.ports.api.enabled }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $svc }} 8080:{{ .Values.ports.api.servicePort }}
+{{- end }}

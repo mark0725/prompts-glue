@@ -1,0 +1,12 @@
+apiVersion: v2
+name: prompts-glue
+description: Prompts Glue (hub-server, Web Portal, Manager) Helm chart for Kubernetes
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - prompts-glue
+  - prompts
+  - agent
+  - registry
+home: https://github.com/prompts-builder/prompts-glue

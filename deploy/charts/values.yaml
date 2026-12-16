@@ -1,0 +1,263 @@
+# prompts-glue Helm Chart 默认配置
+#
+# 安全约定：
+#   - 请单独创建 Kubernetes Secret，在本文件中仅通过 secretKeyRef / secretVolumes / envFrom 引用，
+#     不要在 values.yaml 中直接填写密码、密钥等敏感明文。
+#
+# 环境变量约定：
+#   - env:       key 自动转大写并加上 envPrefix（默认 HUB_）前缀，对应 hub-server 配置项。
+#                例如 logging__level -> HUB_LOGGING__LEVEL；数组项 web__auth_methods__0__ -> HUB_WEB__AUTH_METHODS__0__。
+#   - customEnv: key 原样注入容器环境变量，不转大写、不加前缀。
+#   - 两者均支持明文标量，或通过 secretKeyRef / configMapKeyRef / valueFrom 引用已有 Secret/ConfigMap。
+
+replicaCount: 1
+
+image:
+  repository: prompts-glue/hub-server
+  pullPolicy: IfNotPresent
+  # 留空时默认使用 Chart.yaml 中的 appVersion
+  tag: ""
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  automount: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext: {}
+  # fsGroup: 1000
+
+securityContext: {}
+  # allowPrivilegeEscalation: false
+  # capabilities:
+  #   drop:
+  #     - ALL
+  # runAsNonRoot: true
+  # runAsUser: 1000
+
+# 容器启动参数；如通过 extraConfigMaps 挂载自定义配置文件，可覆盖为 ["--config", "/etc/prompts-glue/config.yaml"]
+args:
+  - "--config"
+  - "/app/config.yaml"
+
+# hub-server 监听端口配置（单容器同时提供 API、Web Portal、Manager）
+# 拆分部署时可关闭不需要的前端端口（同时在 env 中将对应 web__enable / manager__enable 设为 "false"）
+ports:
+  api:
+    enabled: true
+    containerPort: 8080
+    servicePort: 8080
+  web:
+    enabled: true
+    containerPort: 8081
+    servicePort: 8081
+  manager:
+    enabled: true
+    containerPort: 8082
+    servicePort: 8082
+
+service:
+  type: ClusterIP
+  annotations: {}
+
+# Ingress 分别控制 API、Web Portal、Manager 入口
+ingress:
+  api:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts: []
+      # - host: prompts-api.example.com
+      #   paths:
+      #     - path: /
+      #       pathType: Prefix
+    tls: []
+      # - secretName: prompts-api-tls
+      #   hosts:
+      #     - prompts-api.example.com
+  web:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts: []
+      # - host: prompts.example.com
+      #   paths:
+      #     - path: /
+      #       pathType: Prefix
+    tls: []
+      # - secretName: prompts-web-tls
+      #   hosts:
+      #     - prompts.example.com
+  manager:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts: []
+      # - host: prompts-admin.example.com
+      #   paths:
+      #     - path: /
+      #       pathType: Prefix
+    tls: []
+      # - secretName: prompts-admin-tls
+      #   hosts:
+      #     - prompts-admin.example.com
+
+# env 自动加前缀（默认 HUB_）并转大写
+envPrefix: "HUB_"
+
+# 应用配置环境变量（自动转大写并拼接 envPrefix，支持明文或引用 Secret）
+# 示例：
+#   database__dsn:
+#     secretKeyRef:
+#       name: prompts-glue-secret
+#       key: database-dsn
+#   auth__admin_password:
+#     secretKeyRef:
+#       name: prompts-glue-secret
+#       key: admin-password
+#   oidc__client_secret:
+#     secretKeyRef:
+#       name: prompts-glue-secret
+#       key: oidc-client-secret
+#   web__auth_methods__0__: "oidc"
+#   manager__auth_methods__0__: "local"
+#   manager__auth_methods__1__: "oidc"
+env:
+  logging__level: "info"
+  web__enable: "true"
+  manager__enable: "true"
+  database__driver: "mysql"
+  # auth__admin_username: "admin"
+  # llm__model: ""
+  # llm__api_base: ""
+  # oidc__issuer: ""
+  # oidc__client_id: ""
+  # oidc__display_name: "OIDC"
+  # ldap__enable: "false"
+
+# 自定义环境变量（key 原样注入容器，不转大写、不加前缀；同样支持明文或引用 Secret）
+# 示例：
+#   CUSTOM_TOKEN:
+#     secretKeyRef:
+#       name: my-secret
+#       key: token
+customEnv:
+  TZ: "Asia/Shanghai"
+
+# 批量从已有 Secret 或 ConfigMap 注入环境变量
+envFrom: []
+  # - secretRef:
+  #     name: prompts-glue-env-secret
+  # - configMapRef:
+  #     name: prompts-glue-env-cm
+
+# 文件类型 Secret 挂载列表：自动声明 volume 并挂载到指定目录
+# 示例：
+# secretVolumes:
+#   - name: my-secret
+#     mountPath: /mount/to/my/location
+#     readOnly: true
+#     # subPath: tls.crt        # 可选
+#     # defaultMode: 256        # 可选（八进制 0400）
+#     # optional: false         # 可选
+#     # items:                  # 可选
+#     #   - key: tls.crt
+#     #     path: cert.pem
+secretVolumes: []
+
+# 自定义 ConfigMap 挂载列表：自动声明 volume 并挂载到指定目录
+# 示例：
+# extraConfigMaps:
+#   - name: my-config-map
+#     mountPath: /mount/to/my/location
+#     readOnly: true
+#     # subPath: config.yaml    # 可选
+#     # defaultMode: 420        # 可选（八进制 0644）
+#     # optional: false         # 可选
+#     # items: []               # 可选
+extraConfigMaps: []
+
+# 可选持久化存储（使用外部 MySQL/PostgreSQL 时保持禁用；使用 SQLite 时可启用）
+persistence:
+  enabled: false
+  existingClaim: ""
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 5Gi
+  mountPath: /data
+  annotations: {}
+
+livenessProbe:
+  enabled: true
+  httpGet:
+    path: /api/registry/health
+    port: api
+  initialDelaySeconds: 15
+  periodSeconds: 15
+  timeoutSeconds: 3
+  failureThreshold: 5
+
+readinessProbe:
+  enabled: true
+  httpGet:
+    path: /api/registry/health
+    port: api
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+startupProbe:
+  enabled: false
+  httpGet:
+    path: /api/registry/health
+    port: api
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 30
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 1000m
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+  # maxUnavailable: 1
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# 额外自定义 Kubernetes 资源对象（支持任意 CRD，如 KongClusterPlugin、ServiceMonitor、Gateway 等）
+# 支持直接写 YAML 对象或带 Helm 模板的字符串。
+# 示例：
+# extraObjects:
+#   - apiVersion: configuration.konghq.com/v1
+#     kind: KongClusterPlugin
+#     metadata:
+#       name: my-plugin
+#     plugin: rate-limiting
+#     config:
+#       minute: 100
+extraObjects: []

@@ -209,7 +209,11 @@ hub-server 配置规范：配置文件支持 YAML/JSON/TOML（按扩展名识别
 | `HUB_AUTH__ADMIN_PASSWORD`　　　　　　　　　　　　　　　　　| 初始化管理员密码，生产必须修改　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　|
 | `HUB_LOGGING__LEVEL`　　　　　　　　　　　　　　　　　　　　| 日志级别：`debug`/`info`/`warn`/`error`　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　 |
 | `HUB_WEB__ENABLE` / `HUB_WEB__ADDRESS` / `HUB_WEB__DIR` | 用户端门户端口开关、监听地址（默认 `:8081`）与静态目录（默认 `web`） |
+| `HUB_WEB__AUTH_METHODS__0` | Web 门户认证方式数组元素，可选 `local`、`ldap`、`oidc`（默认 `["local","ldap"]`；仅配 `oidc` 时登录页直接跳转 IdP） |
 | `HUB_MANAGER__ENABLE` / `HUB_MANAGER__ADDRESS` / `HUB_MANAGER__DIR` | 管理界面端口开关、监听地址（默认 `:8082`）与静态目录（默认 `manager`） |
+| `HUB_MANAGER__AUTH_METHODS__0` | 管理界面认证方式数组元素，可选 `local`、`ldap`、`oidc`（与 Web 分开配置，默认 `["local","ldap"]`） |
+| `HUB_OIDC__ISSUER` / `HUB_OIDC__CLIENT_ID` / `HUB_OIDC__CLIENT_SECRET` | OIDC Provider 地址与客户端凭据（任一端启用 `oidc` 时 `issuer` 与 `client_id` 必填） |
+| `HUB_OIDC__DISPLAY_NAME` / `HUB_OIDC__WEB_REDIRECT_URI` / `HUB_OIDC__MANAGER_REDIRECT_URI` | OIDC 展示名称（默认 `OIDC`）及可选的 Web/Manager 回调地址（默认按当前请求来源自动推导） |
 | `HUB_LLM__MODEL` / `HUB_LLM__API_BASE` / `HUB_LLM__API_KEY` | 实时生成与复合提示词计算使用的语言模型配置　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　|
 | `HUB_LDAP__ENABLE`　　　　　　　　　　　　　　　　　　　　　| 是否启用 LDAP 用户同步与登录验证，默认 `false`　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　|
 | `HUB_LDAP__HOST` / `HUB_LDAP__PORT`　　　　　　　　　　　　 | LDAP 服务地址与端口　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　 |
@@ -223,6 +227,30 @@ hub-server 配置规范：配置文件支持 YAML/JSON/TOML（按扩展名识别
 启用 LDAP 后，初始化管理员仍写入管理用户表（来源 LOCAL），通过 `HUB_AUTH__ADMIN_USERNAME` / `HUB_AUTH__ADMIN_PASSWORD` 与管理端登录端点登录。LDAP 同步用户的显示名取 `givenName`，缺失时回退到 `uid`。
 
 如需使用 SQLite 本地开发，可直接运行后端二进制，并把 `web.dir` / `manager.dir` 指向前端构建产物目录；也可关闭前端端口，仅使用 API。拆分部署时使用同一镜像启动多个容器，通过 `web.enable` / `manager.enable` 控制各容器职责，不需要 nginx。
+
+### Kubernetes（Helm）部署
+
+Helm Chart 直接位于 `deploy/charts/` 目录下。敏感凭据请单独创建 Kubernetes Secret 后在 `values.yaml` 中引用，不要把密钥明文写入 `values.yaml`：
+
+```bash
+# 1. 单独创建 Secret（示例）
+kubectl -n prompts-glue create secret generic prompts-glue-secret \
+  --from-literal=database-dsn='<user>:<password>@tcp(<host>:3306)/glue_db?charset=utf8mb4&parseTime=True&loc=Local' \
+  --from-literal=admin-password='<强密码>' \
+  --from-literal=oidc-client-secret='<client-secret>'
+
+# 2. 使用自定义 values 安装或升级
+helm upgrade --install prompts-glue ./deploy/charts \
+  -n prompts-glue --create-namespace \
+  -f my-values.yaml
+```
+
+主要扩展项说明：
+- `env`：key 自动转大写并加 `HUB_`（`envPrefix`）前缀，支持明文或 `secretKeyRef` / `configMapKeyRef` / `valueFrom`。
+- `customEnv`：key 原样注入容器环境变量，支持明文或 `secretKeyRef` / `valueFrom`。
+- `secretVolumes`：挂载已有文件型 Secret 到容器目录（`[{name, mountPath}]`）。
+- `extraConfigMaps`：挂载已有自定义 ConfigMap 到容器目录（`[{name, mountPath}]`）。
+- `extraObjects`：附加自定义 Kubernetes 资源对象（如 `KongClusterPlugin`、`ServiceMonitor` 等）。
 
 
 ## License
