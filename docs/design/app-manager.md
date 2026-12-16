@@ -43,7 +43,7 @@
 
 | 页面 | 说明 |
 |---|---|
-| 登录页 | 管理端用户登录（`/api/admin/auth/login`） |
+| 登录页 | 管理端用户登录，按 `manager.auth_methods`（`local`/`ldap`/`oidc`）渲染；仅配置 `oidc` 时自动跳转 IdP，退出后停留登出提示页防止自动重登 |
 | 仪表盘 | 系统运营指标、趋势和风险提示 |
 | 包列表 | 搜索、筛选、排序提示词包 |
 | 包详情 | 查看包概要、版本、标签、下载记录和风险标记 |
@@ -136,7 +136,7 @@ flowchart TD
 
 | 功能 | API |
 |---|---|
-| 登录和身份 | 管理端认证 API（`/api/admin/auth/login`、`/api/admin/auth/me`） |
+| 登录和身份 | 管理端认证方式查询（`/api/admin/auth/methods`）、账密登录（`/api/admin/auth/login`）、OIDC 登录/回调/交换（`/api/admin/auth/oidc/{login,callback,exchange}`）与身份查询（`/api/admin/auth/me`） |
 | 字典读取 | 字典 API |
 | 字典维护 | 管理字典 API |
 | 用户管理 | 管理端用户 CRUD API（`/api/admin/manager-users`）与 web 用户 CRUD API（`/api/admin/users`） |

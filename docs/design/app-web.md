@@ -127,7 +127,9 @@ flowchart TD
 
 | 功能 | API |
 |---|---|
+| 认证方式查询 | `/api/registry/auth/methods` |
 | 登录 | `/api/registry/auth/login` |
+| OIDC 登录与交换 | `/api/registry/auth/oidc/login`、`/api/registry/auth/oidc/callback`、`/api/registry/auth/oidc/exchange` |
 | 当前身份 | `/api/registry/auth/me` |
 | 加载字典 | `/api/dicts`、`/api/dicts/{group}` |
 | 搜索包 | `/api/registry/packages` |

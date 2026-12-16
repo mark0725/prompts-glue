@@ -55,7 +55,7 @@ flowchart TD
 
 | 能力 | 说明 |
 |---|---|
-| 认证登录 | 支持 web 与 manager 双域登录、令牌按 realm 隔离、LDAP 来源用户走 LDAP bind 校验、访问令牌只保存摘要 |
+| 认证登录 | 支持 web 与 manager 双域登录与独立认证方式配置（local/ldap/oidc）、令牌按 realm 隔离、LDAP bind 校验、OIDC 授权码 + PKCE 登录与自动建号、访问令牌只保存摘要 |
 | 包搜索 | 按关键词、分类、标签、作者、状态、类型分页搜索 |
 | 包详情 | 查看包概要、版本列表、版本元数据、依赖和内容摘要 |
 | 包发布 | 校验 package 属性、内容、表达式和权限，发布不可覆盖版本 |
@@ -92,7 +92,15 @@ WEB 令牌访问管理 API 返回 403；身份接口按域隔离，web 用户用
 
 ### 登录与令牌
 
-web 用户经 `/api/registry/auth/login` 登录并签发 WEB 域令牌；管理用户经 `/api/admin/auth/login` 登录并签发 MANAGER 域令牌。登录按账号来源分派凭据校验：LOCAL 来源校验本地密码摘要；LDAP 来源以其 external_id（DN）+ 密码发起 LDAP bind 校验；WEB 来源（预留）当前不可登录。**登录签发的访问令牌不过期**。访问令牌只保存摘要并携带 realm，认证时按 realm 回查对应表。登录请求可带 `client` 字段（cli/web/manager）用于令牌命名，登录令牌在个人中心与管理端的令牌列表中可见、可吊销。
+web 用户经 `/api/registry/auth/login` 或 OIDC 回调登录并签发 WEB 域令牌；管理用户经 `/api/admin/auth/login` 或 OIDC 回调登录并签发 MANAGER 域令牌。两端各自通过 `web.auth_methods` 与 `manager.auth_methods` 独立配置允许的认证方式（`local`、`ldap`、`oidc`），并分别通过 `GET /api/registry/auth/methods` 与 `GET /api/admin/auth/methods` 对前端公开。
+
+- 账密登录按账号来源分派并校验当前端 `auth_methods` 准入：LOCAL 来源需启用 `local` 并校验本地密码摘要；LDAP 来源需启用 `ldap`（且 `ldap.enable=true`）并以其 `external_id`（DN）+ 密码发起 LDAP bind 校验；OIDC 与 WEB 来源不支持账密登录。
+- OIDC 登录采用标准授权码流 + PKCE（S256）+ state/nonce 校验：
+  1. 前端跳转 `/api/registry/auth/oidc/login`（Web）或 `/api/admin/auth/oidc/login`（Manager），后端生成 state、nonce 与 PKCE verifier 并写入 `HttpOnly`/`SameSite=Lax` Cookie 后重定向至 IdP。
+  2. IdP 回调 `/api/registry/auth/oidc/callback` 或 `/api/admin/auth/oidc/callback`，后端校验 state、换取并验证 `id_token`（必要时调用 UserInfo 补充声明）。
+  3. 用户匹配与自动建号：优先按 `source=OIDC` 与 `external_id={issuer}|{sub}` 匹配；未命中时依次按 `username`、`email` 匹配已有账号（含 LOCAL/LDAP 同步账号，保留其原 `source`/`external_id`）；仍未命中时自动创建 `source=OIDC` 账号。
+  4. 校验账号状态为 `ACTIVE`；Manager 域同时校验 RBAC 角色门禁（至少属于一个角色）。通过后签发对应域访问令牌，生成短期一次性交换码（TTL 60s），重定向回 `/login?oidc_code=<交换码>`；前端调用 `/oidc/exchange` 换取令牌，避免访问令牌出现在 URL 中。
+- **登录签发的访问令牌不过期**。访问令牌只保存摘要并携带 realm，认证时按 realm 回查对应表。登录请求可带 `client` 字段（cli/web/manager）用于令牌命名，登录令牌在个人中心与管理端的令牌列表中可见、可吊销。
 
 ### 个人访问令牌
 
@@ -121,9 +129,11 @@ web 用户可在个人中心创建个人访问令牌（PAT），默认不过期�
 | web.enable | 是否启用 Web 门户端口 |
 | web.address | Web 门户监听地址，默认 `:8081` |
 | web.dir | Web 构建产物目录，默认 `web` |
+| web.auth_methods | Web 门户允许的登录方式列表，取值 `local`、`ldap`、`oidc`，默认 `["local", "ldap"]` |
 | manager.enable | 是否启用管理界面端口 |
 | manager.address | 管理界面监听地址，默认 `:8082` |
 | manager.dir | 管理界面构建产物目录，默认 `manager` |
+| manager.auth_methods | 管理界面允许的登录方式列表，取值 `local`、`ldap`、`oidc`，默认 `["local", "ldap"]` |
 | database.driver | 数据库驱动类型 |
 | database.dsn | 数据库连接字符串 |
 | auth.token_ttl | 访问令牌有效期 |
@@ -151,6 +161,18 @@ web 用户可在个人中心创建个人访问令牌（PAT），默认不过期�
 | ldap.timeout | 连接超时，文本形式如 `10s` |
 | ldap.sync_targets | 同步目标表列表，可选 `manager`、`web`；默认仅 `["manager"]`，含 `web` 时也同步到 web 用户表 |
 | ldap.sync_interval | 周期同步间隔，文本形式如 `30m`；不大于 0 时不启动周期同步 |
+| oidc.issuer | OIDC Provider Issuer 地址（任一端启用 `oidc` 时必填） |
+| oidc.client_id | OIDC Client ID（任一端启用 `oidc` 时必填） |
+| oidc.client_secret | OIDC Client Secret（敏感配置，不回显） |
+| oidc.display_name | 登录页展示的 OIDC 名称，默认 `OIDC` |
+| oidc.scopes | OIDC 请求 Scope 列表，默认 `["openid", "profile", "email"]` |
+| oidc.web_redirect_uri | Web 门户 OIDC 回调地址，为空时按当前请求来源推导为 `{origin}/api/registry/auth/oidc/callback` |
+| oidc.manager_redirect_uri | 管理界面 OIDC 回调地址，为空时按当前请求来源推导为 `{origin}/api/admin/auth/oidc/callback` |
+| oidc.username_claim | 用户名 Claim，默认 `preferred_username`（缺失时回退 `email`、`sub`） |
+| oidc.display_name_claim | 展示名 Claim，默认 `name`（缺失时回退 `given_name`、用户名） |
+| oidc.email_claim | 邮箱 Claim，默认 `email` |
+| oidc.insecure_skip_verify | 是否跳过 IdP HTTPS 证书校验，默认 `false` |
+| oidc.timeout | 访问 IdP 超时时间，默认 `10s` |
 
 `web.dir` 与 `manager.dir` 为相对路径时按进程工作目录解析；对应端口启用时必须存在可读取的 `index.html`，否则启动失败。
 
@@ -164,7 +186,7 @@ web 用户可在个人中心创建个人访问令牌（PAT），默认不过期�
 | 环境变量 | 以 `HUB_` 开头，双下划线 `__` 表示层级点号，如 `HUB_LLM__MODEL` 对应 `llm.model`；数组元素用 `__<下标>` 指定（也接受带尾 `__` 的 `__<下标>__` 写法），如 `HUB_LDAP__SYNC_TARGETS__0=manager`（环境变量数组整体覆盖默认值，同时同步 manager 与 web 需设置 `__0` 与 `__1`） |
 | 命令行参数 | 横杠 `-` 表示层级点号、段内下划线转横杠，如 `--llm-api-base` 对应 `llm.api_base`；`--ldap-sync-targets web` 可重复 |
 | 优先级 | 命令行参数 > 环境变量 > 配置文件 > 代码默认值 |
-| 时长字段 | `auth.token_ttl`、`llm.timeout`、`cache.ttl`、`ldap.timeout`、`ldap.sync_interval` 在文件/env/命令行中统一用文本形式，如 `24h`、`30m` |
+| 时长字段 | `auth.token_ttl`、`llm.timeout`、`cache.ttl`、`ldap.timeout`、`ldap.sync_interval`、`oidc.timeout` 在文件/env/命令行中统一用文本形式，如 `24h`、`30m` |
 
 所有配置项均可通过环境变量和命令行参数覆盖；数组类型环境变量用 `__<下标>__` 指定元素，命令行用重复选项。
 

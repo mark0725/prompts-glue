@@ -10,6 +10,7 @@ const (
 
 	SourceLocal = "LOCAL"
 	SourceLDAP  = "LDAP"
+	SourceOIDC  = "OIDC"
 	SourceWeb   = "WEB"
 
 	RoleAdmin = "ADMIN"

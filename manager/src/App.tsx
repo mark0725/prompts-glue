@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ManagerLayout } from "@/app/ManagerLayout";
 import { SystemLayout } from "@/app/SystemLayout";
 import { LoginPage } from "@/features/auth/LoginPage";
@@ -17,8 +17,9 @@ import { useAuthStore } from "@/store/auth";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, initialized } = useAuthStore();
+  const location = useLocation();
   if (!initialized) return <div className="flex h-screen items-center justify-center text-sm text-muted-foreground">加载中...</div>;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   return <>{children}</>;
 }
 

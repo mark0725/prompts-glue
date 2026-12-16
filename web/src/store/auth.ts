@@ -10,6 +10,7 @@ interface AuthState {
   requestId?: string;
   initialized: boolean;
   login: (username: string, password: string) => Promise<boolean>;
+  exchangeOIDC: (code: string) => Promise<boolean>;
   logout: () => void;
   refresh: () => Promise<void>;
 }
@@ -23,6 +24,19 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ loading: true, error: "" });
     try {
       const result = await api.login(username, password);
+      setToken(result.access_token);
+      set({ user: result.user, loading: false, initialized: true });
+      return true;
+    } catch (err) {
+      const error = apiError(err);
+      set({ loading: false, error: error.message, requestId: error.requestId });
+      return false;
+    }
+  },
+  async exchangeOIDC(code) {
+    set({ loading: true, error: "" });
+    try {
+      const result = await api.exchangeOIDC(code);
       setToken(result.access_token);
       set({ user: result.user, loading: false, initialized: true });
       return true;

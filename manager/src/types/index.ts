@@ -36,8 +36,17 @@ export interface User {
 
 export interface LoginResponse {
   access_token: string;
-  expires_at: string;
+  expires_at?: string | null;
   user: User;
+}
+
+export interface AuthMethodsResponse {
+  methods: string[];
+  oidc: {
+    enabled: boolean;
+    display_name: string;
+    login_url: string;
+  };
 }
 
 export interface PackageSummary {

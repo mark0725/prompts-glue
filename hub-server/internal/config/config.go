@@ -19,6 +19,10 @@ import (
 const (
 	envPrefix = "HUB_"
 	envSep    = "__"
+
+	AuthMethodLocal = "local"
+	AuthMethodLDAP  = "ldap"
+	AuthMethodOIDC  = "oidc"
 )
 
 // Duration 是 time.Duration 的配置包装类型，统一以文本形式（如 "24h"、"30m"）
@@ -63,6 +67,7 @@ type Config struct {
 	Limits   LimitsConfig   `yaml:"limits" json:"limits" toml:"limits"`
 	Logging  LoggingConfig  `yaml:"logging" json:"logging" toml:"logging"`
 	LDAP     LDAPConfig     `yaml:"ldap" json:"ldap" toml:"ldap"`
+	OIDC     OIDCConfig     `yaml:"oidc" json:"oidc" toml:"oidc"`
 }
 
 type ServerConfig struct {
@@ -70,12 +75,13 @@ type ServerConfig struct {
 	PublicBaseURL string `yaml:"public_base_url" json:"public_base_url" toml:"public_base_url"`
 }
 
-// UIConfig 描述一个前端托管端口的配置：是否启用、监听地址和静态产物目录。
+// UIConfig 描述一个前端托管端口的配置：是否启用、监听地址、静态产物目录与允许的认证方式。
 // web 与 manager 使用同一结构，分别对应用户端门户和管理界面。
 type UIConfig struct {
-	Enable  bool   `yaml:"enable" json:"enable" toml:"enable"`
-	Address string `yaml:"address" json:"address" toml:"address"`
-	Dir     string `yaml:"dir" json:"dir" toml:"dir"`
+	Enable      bool     `yaml:"enable" json:"enable" toml:"enable"`
+	Address     string   `yaml:"address" json:"address" toml:"address"`
+	Dir         string   `yaml:"dir" json:"dir" toml:"dir"`
+	AuthMethods []string `yaml:"auth_methods" json:"auth_methods" toml:"auth_methods"`
 }
 
 type DatabaseConfig struct {
@@ -136,11 +142,28 @@ type LDAPConfig struct {
 	SyncInterval         Duration `yaml:"sync_interval" json:"sync_interval" toml:"sync_interval"`
 }
 
+// OIDCConfig 描述共享的 OIDC 身份提供商配置。
+// Web 门户与管理界面共用同一 OIDC Client，各自通过独立回调地址完成授权码 + PKCE 登录。
+type OIDCConfig struct {
+	Issuer             string   `yaml:"issuer" json:"issuer" toml:"issuer"`
+	ClientID           string   `yaml:"client_id" json:"client_id" toml:"client_id"`
+	ClientSecret       string   `yaml:"client_secret" json:"-" toml:"client_secret"`
+	DisplayName        string   `yaml:"display_name" json:"display_name" toml:"display_name"`
+	Scopes             []string `yaml:"scopes" json:"scopes" toml:"scopes"`
+	WebRedirectURI     string   `yaml:"web_redirect_uri" json:"web_redirect_uri" toml:"web_redirect_uri"`
+	ManagerRedirectURI string   `yaml:"manager_redirect_uri" json:"manager_redirect_uri" toml:"manager_redirect_uri"`
+	UsernameClaim      string   `yaml:"username_claim" json:"username_claim" toml:"username_claim"`
+	DisplayNameClaim   string   `yaml:"display_name_claim" json:"display_name_claim" toml:"display_name_claim"`
+	EmailClaim         string   `yaml:"email_claim" json:"email_claim" toml:"email_claim"`
+	InsecureSkipVerify bool     `yaml:"insecure_skip_verify" json:"insecure_skip_verify" toml:"insecure_skip_verify"`
+	Timeout            Duration `yaml:"timeout" json:"timeout" toml:"timeout"`
+}
+
 func Default() Config {
 	return Config{
 		Server:   ServerConfig{Address: ":8080"},
-		Web:      UIConfig{Enable: true, Address: ":8081", Dir: "web"},
-		Manager:  UIConfig{Enable: true, Address: ":8082", Dir: "manager"},
+		Web:      UIConfig{Enable: true, Address: ":8081", Dir: "web", AuthMethods: []string{AuthMethodLocal, AuthMethodLDAP}},
+		Manager:  UIConfig{Enable: true, Address: ":8082", Dir: "manager", AuthMethods: []string{AuthMethodLocal, AuthMethodLDAP}},
 		Database: DatabaseConfig{Driver: "sqlite", DSN: "hub-server.db"},
 		Auth:     AuthConfig{TokenTTL: Duration(24 * time.Hour), AdminUsername: "admin"},
 		Cache:    CacheConfig{DefaultStrategy: "VERSIONED", TTL: Duration(time.Hour)},
@@ -155,20 +178,102 @@ func Default() Config {
 			SyncTargets:          []string{"manager"},
 			SyncInterval:         Duration(30 * time.Minute),
 		},
+		OIDC: OIDCConfig{
+			DisplayName:      "OIDC",
+			Scopes:           []string{"openid", "profile", "email"},
+			UsernameClaim:    "preferred_username",
+			DisplayNameClaim: "name",
+			EmailClaim:       "email",
+			Timeout:          Duration(10 * time.Second),
+		},
 	}
 }
 
-// Validate 校验监听地址与前端托管配置。静态目录是否存在在服务启动时检查，
-// 这里只校验必填项和端口是否冲突。
+// NormalizeAuthMethods 校验并规范化认证方式列表（小写、去重、保序）。
+func NormalizeAuthMethods(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("auth_methods must not be empty")
+	}
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		m := strings.ToLower(strings.TrimSpace(item))
+		if m == "" {
+			continue
+		}
+		switch m {
+		case AuthMethodLocal, AuthMethodLDAP, AuthMethodOIDC:
+		default:
+			return nil, fmt.Errorf("unsupported auth method %q (use local, ldap, oidc)", item)
+		}
+		if !seen[m] {
+			seen[m] = true
+			out = append(out, m)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("auth_methods must not be empty")
+	}
+	return out, nil
+}
+
+// HasAuthMethod 判断规范化后的列表中是否包含指定认证方式。
+func HasAuthMethod(methods []string, target string) bool {
+	target = strings.ToLower(strings.TrimSpace(target))
+	for _, m := range methods {
+		if strings.ToLower(strings.TrimSpace(m)) == target {
+			return true
+		}
+	}
+	return false
+}
+
+// EffectiveAuthMethods 返回指定端生效的认证方式列表。
+// 当 auth_methods 为空时回退为默认 ["local", "ldap"]；ldap.enable 为 false 时，
+// 若列表中还包含其他认证方式则自动隐藏 ldap，避免前端展示不可用的 LDAP 提示。
+func (c Config) EffectiveAuthMethods(raw []string) []string {
+	methods, err := NormalizeAuthMethods(raw)
+	if err != nil {
+		methods = []string{AuthMethodLocal, AuthMethodLDAP}
+	}
+	if c.LDAP.Enable {
+		return methods
+	}
+	filtered := make([]string, 0, len(methods))
+	for _, m := range methods {
+		if m == AuthMethodLDAP {
+			continue
+		}
+		filtered = append(filtered, m)
+	}
+	if len(filtered) == 0 {
+		return methods
+	}
+	return filtered
+}
+
+// Validate 校验监听地址、前端托管配置与认证方式配置。静态目录是否存在在服务启动时检查，
+// 这里只校验必填项、端口冲突和认证方式依赖。
 func (c Config) Validate() error {
 	if strings.TrimSpace(c.Server.Address) == "" {
 		return fmt.Errorf("server.address is required")
 	}
 	addresses := map[string]string{"server.address": c.Server.Address}
+	needOIDC := false
 	for _, ui := range []struct {
 		name string
 		cfg  UIConfig
 	}{{"web", c.Web}, {"manager", c.Manager}} {
+		methods, err := NormalizeAuthMethods(ui.cfg.AuthMethods)
+		if err != nil {
+			return fmt.Errorf("%s.auth_methods: %w", ui.name, err)
+		}
+		if HasAuthMethod(methods, AuthMethodOIDC) {
+			needOIDC = true
+		}
+		if len(methods) == 1 && methods[0] == AuthMethodLDAP && !c.LDAP.Enable {
+			return fmt.Errorf("%s.auth_methods only enables ldap, but ldap.enable is false", ui.name)
+		}
 		if !ui.cfg.Enable {
 			continue
 		}
@@ -182,6 +287,14 @@ func (c Config) Validate() error {
 			return fmt.Errorf("%s.address %q conflicts with %s", ui.name, ui.cfg.Address, prev)
 		}
 		addresses[ui.cfg.Address] = ui.name + ".address"
+	}
+	if needOIDC {
+		if strings.TrimSpace(c.OIDC.Issuer) == "" {
+			return fmt.Errorf("oidc.issuer is required when oidc auth method is enabled")
+		}
+		if strings.TrimSpace(c.OIDC.ClientID) == "" {
+			return fmt.Errorf("oidc.client_id is required when oidc auth method is enabled")
+		}
 	}
 	return nil
 }

@@ -44,7 +44,7 @@ export function ManagerLayout({ children }: { children: ReactNode }) {
   const initial = (user?.display_name || user?.username || "U").slice(0, 1).toUpperCase();
   const doLogout = () => {
     logout();
-    navigate("/login");
+    navigate("/login?logged_out=1", { replace: true });
   };
   const isActive = (path: string) => (path === "/" ? location.pathname === "/" : location.pathname.startsWith(path));
 

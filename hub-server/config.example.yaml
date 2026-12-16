@@ -12,10 +12,12 @@ web:
   enable: true
   address: ":8081"
   dir: "web"
+  auth_methods: ["local", "ldap"]   # 可选值：local、ldap、oidc；仅含 oidc 时登录页直接跳转 IdP
 manager:
   enable: true
   address: ":8082"
   dir: "manager"
+  auth_methods: ["local", "ldap"]   # 可选值：local、ldap、oidc；与 web 分开配置
 database:
   driver: "sqlite"
   dsn: "hub-server.db"
@@ -59,6 +61,22 @@ ldap:
   timeout: 10s
   sync_targets: ["manager"]   # 可选值：manager、web；含 web 时同时同步到 web 用户表
   sync_interval: 30m
+
+# OIDC 单点登录（Web 与 Manager 共用同一 Client，各自使用独立回调路径）。
+# 当 web.auth_methods 或 manager.auth_methods 包含 "oidc" 时，issuer 与 client_id 必填。
+oidc:
+  issuer: ""                  # OIDC Provider Issuer URL，如 https://idp.example.com/realms/main
+  client_id: ""
+  client_secret: ""
+  display_name: "OIDC"        # 登录页展示名称，如 "企业单点登录"
+  scopes: ["openid", "profile", "email"]
+  web_redirect_uri: ""        # 为空时按当前请求来源自动推导为 {origin}/api/registry/auth/oidc/callback
+  manager_redirect_uri: ""    # 为空时按当前请求来源自动推导为 {origin}/api/admin/auth/oidc/callback
+  username_claim: "preferred_username"
+  display_name_claim: "name"
+  email_claim: "email"
+  insecure_skip_verify: false
+  timeout: 10s
 
 # SMTP 邮件发送（预留，当前未启用）。
 smtp:

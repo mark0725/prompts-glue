@@ -1,5 +1,5 @@
 import { request } from "./client";
-import type { AccessToken, AuditLog, CacheEntry, DictItem, GenerationRecord, LoginResponse, PackageSummary, Page, Permission, Role, RoleDetail, RoleMember, User } from "@/types";
+import type { AccessToken, AuditLog, AuthMethodsResponse, CacheEntry, DictItem, GenerationRecord, LoginResponse, PackageSummary, Page, Permission, Role, RoleDetail, RoleMember, User } from "@/types";
 
 export interface PackageQuery {
   q?: string;
@@ -20,10 +20,16 @@ function qs(params: Record<string, unknown>): string {
 }
 
 export const api = {
+  authMethods: () => request<AuthMethodsResponse>("/api/admin/auth/methods"),
   login: (username: string, password: string) =>
     request<LoginResponse>("/api/admin/auth/login", {
       method: "POST",
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, client: "manager" }),
+    }),
+  exchangeOIDC: (code: string) =>
+    request<LoginResponse>("/api/admin/auth/oidc/exchange", {
+      method: "POST",
+      body: JSON.stringify({ code }),
     }),
   me: () => request<User>("/api/admin/auth/me"),
   dictsAll: () => request<Record<string, DictItem[]>>("/api/admin/dicts"),

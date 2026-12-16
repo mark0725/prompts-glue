@@ -165,7 +165,7 @@ function RowActions({ user, realm, onChanged }: { user: User; realm: "web" | "ma
   return (
     <div className="flex items-center justify-end gap-1">
       <Button variant="ghost" size="sm" onClick={toggle}><Power size={14} /> {user.status === "ACTIVE" ? "禁用" : "启用"}</Button>
-      <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)} disabled={user.source === "LDAP"}><KeyRound size={14} /> 重置密码</Button>
+      <Button variant="ghost" size="sm" onClick={() => setResetOpen(true)} disabled={user.source !== "LOCAL"}><KeyRound size={14} /> 重置密码</Button>
       <Button variant="ghost" size="sm" onClick={() => setTokensOpen(true)}><Fingerprint size={14} /> 令牌</Button>
       <Button variant="ghost" size="sm" className="text-red-600" onClick={remove}><Trash2 size={14} /> 删除</Button>
       <Modal open={resetOpen} onClose={() => setResetOpen(false)} title={`重置 ${user.username} 的密码`}>

@@ -282,3 +282,49 @@ func TestSliceFromFlag(t *testing.T) {
 		t.Fatalf("unexpected slice %#v", s.Tags)
 	}
 }
+
+func TestAuthMethodsAndOIDCConfig(t *testing.T) {
+	t.Setenv("HUB_WEB__AUTH_METHODS__0", "oidc")
+	t.Setenv("HUB_MANAGER__AUTH_METHODS__0", "local")
+	t.Setenv("HUB_MANAGER__AUTH_METHODS__1", "oidc")
+	t.Setenv("HUB_OIDC__ISSUER", "https://idp.example.com")
+	t.Setenv("HUB_OIDC__CLIENT_ID", "prompts-glue")
+	t.Setenv("HUB_OIDC__CLIENT_SECRET", "top-secret")
+	t.Setenv("HUB_OIDC__DISPLAY_NAME", "企业 SSO")
+
+	cfg, err := Load("", nil)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if !reflect.DeepEqual(cfg.Web.AuthMethods, []string{"oidc"}) {
+		t.Fatalf("web.auth_methods = %#v", cfg.Web.AuthMethods)
+	}
+	if !reflect.DeepEqual(cfg.Manager.AuthMethods, []string{"local", "oidc"}) {
+		t.Fatalf("manager.auth_methods = %#v", cfg.Manager.AuthMethods)
+	}
+	if cfg.OIDC.Issuer != "https://idp.example.com" || cfg.OIDC.ClientID != "prompts-glue" || cfg.OIDC.DisplayName != "企业 SSO" {
+		t.Fatalf("unexpected oidc config: %+v", cfg.OIDC)
+	}
+}
+
+func TestValidateAuthMethodsErrors(t *testing.T) {
+	cfg := Default()
+	cfg.Web.AuthMethods = []string{"oidc"}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected error when oidc issuer/client_id missing")
+	}
+	cfg = Default()
+	cfg.Manager.AuthMethods = []string{"saml"}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected error for unsupported auth method")
+	}
+	cfg = Default()
+	cfg.Web.AuthMethods = []string{"ldap"}
+	cfg.LDAP.Enable = false
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected error when only ldap enabled but ldap.enable=false")
+	}
+}

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppLayout } from "@/app/AppLayout";
 import { SearchPage } from "@/features/registry/SearchPage";
@@ -21,6 +22,10 @@ function WithLayout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  const refresh = useAuthStore((state) => state.refresh);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
   return (
     <BrowserRouter>
       <Feedback />

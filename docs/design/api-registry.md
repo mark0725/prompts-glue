@@ -84,7 +84,11 @@ Package 属性与 [prompts.md](prompts.md) 中的“Package 属性”保持一�
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
+| GET | `/auth/methods` | 查询 Web 门户启用的认证方式与 OIDC 入口信息 |
 | POST | `/auth/login` | 登录并获取访问凭据 |
+| GET | `/auth/oidc/login` | 发起 Web 域 OIDC 授权码登录并重定向至 IdP |
+| GET | `/auth/oidc/callback` | 接收 IdP 回调，校验身份并签发一次性交换码回跳前端 |
+| POST | `/auth/oidc/exchange` | 使用一次性交换码换取 WEB 域访问令牌与用户信息 |
 | GET | `/auth/me` | 查看当前登录身份 |
 | GET | `/tokens` | 列出当前用户的访问令牌（登录令牌与 PAT） |
 | POST | `/tokens` | 创建个人访问令牌（明文仅返回一次） |
@@ -126,7 +130,7 @@ registry 认证接口面向 web 域用户，签发 WEB 域访问令牌。管理�
 | username | 字符串 | 是 | 用户名或邮箱 |
 | password | 字符串 | 是 | 密码凭据 |
 
-凭据校验按账号来源分派：LOCAL 来源校验本地密码摘要；LDAP 来源以其 external_id（DN）+ 密码发起 LDAP bind 校验；WEB 来源（预留）当前不可登录。web 域令牌只能访问 registry 与 web 鉴权路由，访问管理 API 返回 403。
+凭据校验按账号来源与 `web.auth_methods` 配置分派：LOCAL 来源需启用 `local` 并校验本地密码摘要；LDAP 来源需启用 `ldap`（且启用 LDAP 服务）并以其 external_id（DN）+ 密码发起 LDAP bind 校验；OIDC 来源仅经 OIDC 流程登录；WEB 来源（预留）当前不可登录。web 域令牌只能访问 registry 与 web 鉴权路由，访问管理 API 返回 403。
 
 响应数据：
 
@@ -135,6 +139,30 @@ registry 认证接口面向 web 域用户，签发 WEB 域访问令牌。管理�
 | access_token | 字符串 | 是 | 访问凭据 |
 | expires_at | UTC 时间 | 否 | 过期时间 |
 | user | 用户对象 | 是 | 当前用户信息（含来源 source） |
+
+### 认证方式查询
+
+| 项目 | 说明 |
+|---|---|
+| 方法 | GET |
+| 路径 | `/api/registry/auth/methods` |
+| 认证 | 不需要 |
+| 用途 | 返回 Web 门户启用的认证方式列表与 OIDC 登录入口配置 |
+
+响应数据：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| methods | 字符串列表 | 是 | 启用的认证方式（`local`、`ldap`、`oidc`） |
+| oidc | 对象 | 是 | 包含 `enabled`（布尔）、`display_name`（展示名）、`login_url`（发起登录路径） |
+
+### OIDC 登录与交换
+
+| 接口 | 方法 | 说明 |
+|---|---|---|
+| `/api/registry/auth/oidc/login` | GET | 校验已启用 OIDC，支持可选 `redirect`（站内相对路径），生成 state/nonce/PKCE 并重定向至 IdP |
+| `/api/registry/auth/oidc/callback` | GET | 校验 state 与 id_token，匹配或自动创建用户，生成短期一次性交换码并重定向至 `/login?oidc_code=...`；失败重定向 `/login?oidc_error=...` |
+| `/api/registry/auth/oidc/exchange` | POST | 请求体 `{ "code": "<交换码>" }`，一次性消费并返回与 `/auth/login` 相同的 `{ access_token, user }` |
 
 ### 当前身份
 

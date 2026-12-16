@@ -85,6 +85,7 @@ func DefaultDictItems() []model.DictItem {
 		{"manager_role", "ADMIN", "管理员", "管理端管理员，拥有全部管理权限"},
 		{"account_source", "LOCAL", "本地", "本地账号，使用密码认证"},
 		{"account_source", "LDAP", "LDAP", "LDAP 目录同步账号"},
+		{"account_source", "OIDC", "OIDC", "通过 OIDC 身份提供商登录创建的账号"},
 		{"account_source", "WEB", "Web", "Web 自助注册账号（预留）"},
 		{"namespace_role", "OWNER", "所有者", "拥有全部管理权限"},
 		{"namespace_role", "MAINTAINER", "维护者", "可维护包和成员"},

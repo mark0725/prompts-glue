@@ -24,6 +24,7 @@ import (
 	"hub-server/internal/database"
 	"hub-server/internal/ldap"
 	"hub-server/internal/model"
+	"hub-server/internal/oidc"
 	"hub-server/internal/rbac"
 	"hub-server/internal/service"
 )
@@ -41,6 +42,7 @@ type Server struct {
 	registry *service.RegistryService
 	dicts    *service.DictService
 	syncer   *ldap.Service
+	oidcSvc  *oidc.Service
 	rbacSvc  *rbac.Service
 	handler  http.Handler
 	ctx      context.Context
@@ -50,6 +52,7 @@ type Server struct {
 
 func New(cfg config.Config, db *gorm.DB, logger *slog.Logger) *Server {
 	syncer := ldap.NewService(cfg.LDAP, db, logger)
+	oidcSvc := oidc.NewService(cfg.OIDC, logger)
 	rbacSvc := rbac.NewService(db, logger)
 	s := &Server{
 		cfg:      cfg,
@@ -59,6 +62,7 @@ func New(cfg config.Config, db *gorm.DB, logger *slog.Logger) *Server {
 		registry: service.NewRegistryService(db, cfg),
 		dicts:    service.NewDictService(db),
 		syncer:   syncer,
+		oidcSvc:  oidcSvc,
 		rbacSvc:  rbacSvc,
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
@@ -253,7 +257,11 @@ func (s *Server) newMux(includeAdmin bool) *http.ServeMux {
 
 func (s *Server) registerRegistryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/registry/health", s.health)
+	mux.HandleFunc("/api/registry/auth/methods", s.webAuthMethods)
 	mux.HandleFunc("/api/registry/auth/login", s.webLogin)
+	mux.HandleFunc("/api/registry/auth/oidc/login", s.webOIDCLogin)
+	mux.HandleFunc("/api/registry/auth/oidc/callback", s.webOIDCCallback)
+	mux.HandleFunc("/api/registry/auth/oidc/exchange", s.webOIDCExchange)
 	mux.Handle("/api/registry/auth/me", s.requireRealm(model.RealmWeb, http.HandlerFunc(s.me)))
 	mux.Handle("/api/registry/packages", s.optionalAuth(http.HandlerFunc(s.packages)))
 	mux.Handle("/api/registry/packages/", s.optionalAuth(http.HandlerFunc(s.packageRoutes)))
@@ -277,7 +285,11 @@ func (s *Server) registerDictRoutes(mux *http.ServeMux) {
 }
 
 func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/admin/auth/methods", s.managerAuthMethods)
 	mux.HandleFunc("/api/admin/auth/login", s.managerLogin)
+	mux.HandleFunc("/api/admin/auth/oidc/login", s.managerOIDCLogin)
+	mux.HandleFunc("/api/admin/auth/oidc/callback", s.managerOIDCCallback)
+	mux.HandleFunc("/api/admin/auth/oidc/exchange", s.managerOIDCExchange)
 	mux.Handle("/api/admin/auth/me", s.requireRealm(model.RealmManager, http.HandlerFunc(s.managerMe)))
 	mux.Handle("/api/admin/", s.requireRealm(model.RealmManager, http.HandlerFunc(s.adminRoutes)))
 }
@@ -306,6 +318,10 @@ func (s *Server) webLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	accessToken, p, err := s.auth.WebLogin(r.Context(), req.Username, req.Password, req.Client)
 	if err != nil {
+		if errors.Is(err, auth.ErrAuthMethodDisabled) {
+			api.WriteError(w, r, http.StatusForbidden, "FORBIDDEN", err)
+			return
+		}
 		api.WriteError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", err)
 		return
 	}
@@ -328,7 +344,7 @@ func (s *Server) managerLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	accessToken, p, err := s.auth.ManagerLogin(r.Context(), req.Username, req.Password, req.Client)
 	if err != nil {
-		if errors.Is(err, auth.ErrRoleRequired) {
+		if errors.Is(err, auth.ErrRoleRequired) || errors.Is(err, auth.ErrAuthMethodDisabled) {
 			api.WriteError(w, r, http.StatusForbidden, "FORBIDDEN", err)
 			return
 		}
@@ -1035,8 +1051,8 @@ func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request, table, id
 		api.WriteError(w, r, http.StatusNotFound, "INVALID_REQUEST", errors.New("user not found"))
 		return
 	}
-	if found.Source == model.SourceLDAP {
-		api.WriteError(w, r, http.StatusBadRequest, "INVALID_REQUEST", errors.New("cannot reset password for ldap user"))
+	if found.Source != model.SourceLocal {
+		api.WriteError(w, r, http.StatusBadRequest, "INVALID_REQUEST", errors.New("cannot reset password for external user"))
 		return
 	}
 	hash, err := auth.HashPassword(req.Password)

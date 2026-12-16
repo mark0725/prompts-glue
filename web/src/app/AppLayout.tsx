@@ -89,7 +89,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                         <UserIcon className="h-4 w-4" /> 个人中心
                       </Link>
                       <button
-                        onClick={() => { logout(); setUserMenuOpen(false); navigate("/"); }}
+                        onClick={() => { setUserMenuOpen(false); navigate("/", { replace: true }); logout(); }}
                         className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent"
                       >
                         <LogOut className="h-4 w-4" /> 退出登录

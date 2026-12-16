@@ -2,6 +2,7 @@ import { request } from "./client";
 import type {
   AccessToken,
   ASTNode,
+  AuthMethodsResponse,
   ContentResponse,
   CreateTokenResponse,
   Dependency,
@@ -41,10 +42,16 @@ function buildQuery(params: Record<string, unknown>): string {
 
 export const api = {
   health: () => request<{ status: string; version: string; time: string }>("/api/registry/health"),
+  authMethods: () => request<AuthMethodsResponse>("/api/registry/auth/methods"),
   login: (username: string, password: string) =>
     request<LoginResponse>("/api/registry/auth/login", {
       method: "POST",
       body: JSON.stringify({ username, password, client: "web" }),
+    }),
+  exchangeOIDC: (code: string) =>
+    request<LoginResponse>("/api/registry/auth/oidc/exchange", {
+      method: "POST",
+      body: JSON.stringify({ code }),
     }),
   me: () => request<User>("/api/registry/auth/me"),
   searchPackages: (params: SearchParams = {}) =>

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -14,6 +15,7 @@ import (
 
 	"hub-server/internal/config"
 	"hub-server/internal/model"
+	"hub-server/internal/oidc"
 )
 
 // LDAPVerifier 校验 LDAP 来源用户的凭据。由 internal/ldap.Service 实现，便于测试注入桩实现。
@@ -27,7 +29,11 @@ type RoleChecker interface {
 }
 
 // ErrRoleRequired 表示管理端登录被拒：用户不属于任何角色（不在 manager 角色列表中）。
-var ErrRoleRequired = errors.New("manager login requires at least one role")
+var (
+	ErrRoleRequired       = errors.New("manager login requires at least one role")
+	ErrAuthMethodDisabled = errors.New("authentication method is not enabled")
+	ErrUserDisabled       = errors.New("user is not active")
+)
 
 type Service struct {
 	db   *gorm.DB
@@ -74,21 +80,61 @@ func loginTokenName(client string) string {
 		return "Cli登录创建"
 	case "web":
 		return "Web登录创建"
+	case "web-oidc":
+		return "Web OIDC登录创建"
 	case "manager":
 		return "Manager登录创建"
+	case "manager-oidc":
+		return "Manager OIDC登录创建"
 	default:
 		return "登录创建"
 	}
 }
 
+func (s *Service) allowedMethods(realm string) []string {
+	var raw []string
+	if realm == model.RealmManager {
+		raw = s.cfg.Manager.AuthMethods
+	} else {
+		raw = s.cfg.Web.AuthMethods
+	}
+	methods, err := config.NormalizeAuthMethods(raw)
+	if err != nil {
+		return []string{config.AuthMethodLocal, config.AuthMethodLDAP}
+	}
+	return methods
+}
+
+func allowsPasswordLogin(methods []string) bool {
+	return config.HasAuthMethod(methods, config.AuthMethodLocal) || config.HasAuthMethod(methods, config.AuthMethodLDAP)
+}
+
+func sourceAllowedForPassword(methods []string, source string) bool {
+	switch source {
+	case model.SourceLDAP:
+		return config.HasAuthMethod(methods, config.AuthMethodLDAP)
+	case model.SourceLocal, "":
+		return config.HasAuthMethod(methods, config.AuthMethodLocal)
+	default:
+		return false
+	}
+}
+
 // WebLogin 校验 web 域用户并签发 realm=WEB 的访问令牌（不过期）。client 标识登录来源，用于令牌命名。
 func (s *Service) WebLogin(ctx context.Context, username, password, client string) (string, *model.Principal, error) {
+	methods := s.allowedMethods(model.RealmWeb)
+	if !allowsPasswordLogin(methods) {
+		return "", nil, ErrAuthMethodDisabled
+	}
 	var u model.User
-	if err := s.db.Where("username = ? OR email = ?", username, username).First(&u).Error; err != nil {
+	if err := s.db.Where("(username = ? OR email = ?) AND deleted_at IS NULL", username, username).First(&u).Error; err != nil {
 		return "", nil, errors.New("invalid credentials")
 	}
+	if !sourceAllowedForPassword(methods, u.Source) {
+		return "", nil, ErrAuthMethodDisabled
+	}
 	if u.Status != "ACTIVE" {
-		return "", nil, errors.New("user is not active")
+		return "", nil, ErrUserDisabled
 	}
 	if err := s.verifyPassword(ctx, u.Source, u.ExternalID, u.PasswordHash, password); err != nil {
 		return "", nil, errors.New("invalid credentials")
@@ -105,12 +151,19 @@ func (s *Service) WebLogin(ctx context.Context, username, password, client strin
 
 // ManagerLogin 校验 manager 域用户并签发 realm=MANAGER 的访问令牌（不过期）。
 func (s *Service) ManagerLogin(ctx context.Context, username, password, client string) (string, *model.Principal, error) {
+	methods := s.allowedMethods(model.RealmManager)
+	if !allowsPasswordLogin(methods) {
+		return "", nil, ErrAuthMethodDisabled
+	}
 	var mu model.ManagerUser
-	if err := s.db.Where("username = ? OR email = ?", username, username).First(&mu).Error; err != nil {
+	if err := s.db.Where("(username = ? OR email = ?) AND deleted_at IS NULL", username, username).First(&mu).Error; err != nil {
 		return "", nil, errors.New("invalid credentials")
 	}
+	if !sourceAllowedForPassword(methods, mu.Source) {
+		return "", nil, ErrAuthMethodDisabled
+	}
 	if mu.Status != "ACTIVE" {
-		return "", nil, errors.New("user is not active")
+		return "", nil, ErrUserDisabled
 	}
 	if err := s.verifyPassword(ctx, mu.Source, mu.ExternalID, mu.PasswordHash, password); err != nil {
 		return "", nil, errors.New("invalid credentials")
@@ -129,8 +182,171 @@ func (s *Service) ManagerLogin(ctx context.Context, username, password, client s
 	return token, model.PrincipalFromManagerUser(mu), nil
 }
 
+// WebOIDCLogin 使用 OIDC 身份在 web 域匹配已有账号或首次自动创建 source=OIDC 账号，并签发 WEB 域令牌。
+func (s *Service) WebOIDCLogin(_ context.Context, id oidc.Identity) (string, *model.Principal, error) {
+	if !config.HasAuthMethod(s.allowedMethods(model.RealmWeb), config.AuthMethodOIDC) {
+		return "", nil, ErrAuthMethodDisabled
+	}
+	if strings.TrimSpace(id.Subject) == "" {
+		return "", nil, errors.New("missing oidc subject")
+	}
+	extID := oidcExternalID(id.Issuer, id.Subject)
+	u, err := s.findOrCreateWebOIDCUser(extID, id)
+	if err != nil {
+		return "", nil, err
+	}
+	if u.Status != "ACTIVE" {
+		return "", nil, ErrUserDisabled
+	}
+	token, err := s.issueToken(u.ID, model.RealmWeb, loginTokenName("web-oidc"))
+	if err != nil {
+		return "", nil, err
+	}
+	now := time.Now().UTC()
+	updates := map[string]any{"last_login_at": &now}
+	if u.DisplayName == "" && id.DisplayName != "" {
+		updates["display_name"] = id.DisplayName
+		u.DisplayName = id.DisplayName
+	}
+	_ = s.db.Model(&model.User{}).Where("id = ?", u.ID).Updates(updates).Error
+	u.LastLoginAt = &now
+	return token, model.PrincipalFromUser(u), nil
+}
+
+// ManagerOIDCLogin 使用 OIDC 身份在 manager 域匹配已有账号或首次自动创建 source=OIDC 账号；
+// 仍执行 RBAC 角色门禁，满足后签发 MANAGER 域令牌。
+func (s *Service) ManagerOIDCLogin(_ context.Context, id oidc.Identity) (string, *model.Principal, error) {
+	if !config.HasAuthMethod(s.allowedMethods(model.RealmManager), config.AuthMethodOIDC) {
+		return "", nil, ErrAuthMethodDisabled
+	}
+	if strings.TrimSpace(id.Subject) == "" {
+		return "", nil, errors.New("missing oidc subject")
+	}
+	extID := oidcExternalID(id.Issuer, id.Subject)
+	mu, err := s.findOrCreateManagerOIDCUser(extID, id)
+	if err != nil {
+		return "", nil, err
+	}
+	if mu.Status != "ACTIVE" {
+		return "", nil, ErrUserDisabled
+	}
+	if s.rbac != nil && !s.rbac.HasAnyRole(mu.ID) {
+		return "", nil, ErrRoleRequired
+	}
+	token, err := s.issueToken(mu.ID, model.RealmManager, loginTokenName("manager-oidc"))
+	if err != nil {
+		return "", nil, err
+	}
+	now := time.Now().UTC()
+	updates := map[string]any{"last_login_at": &now}
+	if mu.DisplayName == "" && id.DisplayName != "" {
+		updates["display_name"] = id.DisplayName
+		mu.DisplayName = id.DisplayName
+	}
+	_ = s.db.Model(&model.ManagerUser{}).Where("id = ?", mu.ID).Updates(updates).Error
+	mu.LastLoginAt = &now
+	return token, model.PrincipalFromManagerUser(mu), nil
+}
+
+func oidcExternalID(issuer, subject string) string {
+	issuer = strings.TrimSpace(issuer)
+	subject = strings.TrimSpace(subject)
+	if issuer == "" {
+		return subject
+	}
+	return issuer + "|" + subject
+}
+
+func (s *Service) findOrCreateWebOIDCUser(extID string, id oidc.Identity) (model.User, error) {
+	var u model.User
+	if err := s.db.Where("source = ? AND external_id = ? AND deleted_at IS NULL", model.SourceOIDC, extID).First(&u).Error; err == nil {
+		return u, nil
+	}
+	if id.Username != "" {
+		if err := s.db.Where("username = ? AND deleted_at IS NULL", id.Username).First(&u).Error; err == nil {
+			return u, nil
+		}
+	}
+	if id.Email != "" {
+		if err := s.db.Where("email = ? AND deleted_at IS NULL", id.Email).First(&u).Error; err == nil {
+			return u, nil
+		}
+	}
+	username := strings.TrimSpace(id.Username)
+	if username == "" {
+		username = strings.TrimSpace(id.Email)
+	}
+	if username == "" {
+		username = strings.TrimSpace(id.Subject)
+	}
+	displayName := strings.TrimSpace(id.DisplayName)
+	if displayName == "" {
+		displayName = username
+	}
+	created := model.User{
+		Username:    username,
+		Email:       model.StrPtr(strings.TrimSpace(id.Email)),
+		DisplayName: displayName,
+		Status:      "ACTIVE",
+		Source:      model.SourceOIDC,
+		ExternalID:  extID,
+	}
+	if err := s.db.Create(&created).Error; err != nil {
+		// 并发首次登录可能撞唯一键，回查一次。
+		if rerr := s.db.Where("((source = ? AND external_id = ?) OR username = ?) AND deleted_at IS NULL", model.SourceOIDC, extID, username).First(&u).Error; rerr == nil {
+			return u, nil
+		}
+		return model.User{}, err
+	}
+	return created, nil
+}
+
+func (s *Service) findOrCreateManagerOIDCUser(extID string, id oidc.Identity) (model.ManagerUser, error) {
+	var mu model.ManagerUser
+	if err := s.db.Where("source = ? AND external_id = ? AND deleted_at IS NULL", model.SourceOIDC, extID).First(&mu).Error; err == nil {
+		return mu, nil
+	}
+	if id.Username != "" {
+		if err := s.db.Where("username = ? AND deleted_at IS NULL", id.Username).First(&mu).Error; err == nil {
+			return mu, nil
+		}
+	}
+	if id.Email != "" {
+		if err := s.db.Where("email = ? AND deleted_at IS NULL", id.Email).First(&mu).Error; err == nil {
+			return mu, nil
+		}
+	}
+	username := strings.TrimSpace(id.Username)
+	if username == "" {
+		username = strings.TrimSpace(id.Email)
+	}
+	if username == "" {
+		username = strings.TrimSpace(id.Subject)
+	}
+	displayName := strings.TrimSpace(id.DisplayName)
+	if displayName == "" {
+		displayName = username
+	}
+	created := model.ManagerUser{
+		Username:    username,
+		Email:       model.StrPtr(strings.TrimSpace(id.Email)),
+		DisplayName: displayName,
+		Status:      "ACTIVE",
+		Source:      model.SourceOIDC,
+		ExternalID:  extID,
+		Role:        model.RoleAdmin,
+	}
+	if err := s.db.Create(&created).Error; err != nil {
+		if rerr := s.db.Where("((source = ? AND external_id = ?) OR username = ?) AND deleted_at IS NULL", model.SourceOIDC, extID, username).First(&mu).Error; rerr == nil {
+			return mu, nil
+		}
+		return model.ManagerUser{}, err
+	}
+	return created, nil
+}
+
 // verifyPassword 按来源分派凭据校验：LOCAL 用本地 bcrypt 摘要；LDAP 用 LDAP bind；
-// WEB 为预留的自注册来源，当前不可登录。
+// OIDC 与 WEB 来源不允许走账密校验。
 func (s *Service) verifyPassword(ctx context.Context, source, externalID, passwordHash, password string) error {
 	switch source {
 	case model.SourceLDAP:
@@ -138,6 +354,8 @@ func (s *Service) verifyPassword(ctx context.Context, source, externalID, passwo
 			return errors.New("ldap verifier unavailable")
 		}
 		return s.ldap.BindVerify(ctx, externalID, password)
+	case model.SourceOIDC:
+		return errors.New("login with password is not supported for oidc account")
 	case model.SourceWeb:
 		return errors.New("login not supported for web-registered account")
 	default:

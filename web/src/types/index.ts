@@ -45,6 +45,15 @@ export interface LoginResponse {
   user: User;
 }
 
+export interface AuthMethodsResponse {
+  methods: string[];
+  oidc: {
+    enabled: boolean;
+    display_name: string;
+    login_url: string;
+  };
+}
+
 export interface AccessToken {
   id: string;
   name: string;

@@ -165,13 +165,24 @@ manager 域用户的管理角色由 RBAC 角色表维护（含权限与成员，
 
 ### 账号来源
 
-用户账号的来源标识，取值通过 `account_source` 字典组加载。web 用户支持 LOCAL/LDAP/WEB，管理用户支持 LOCAL/LDAP。
+用户账号的来源标识，取值通过 `account_source` 字典组加载。web 用户支持 LOCAL/LDAP/OIDC/WEB，管理用户支持 LOCAL/LDAP/OIDC。
 
 | 值 | 说明 |
 |---|---|
 | LOCAL | 本地账号，使用密码认证 |
 | LDAP | 从 LDAP 目录同步的账号，凭据由目录校验 |
+| OIDC | 通过 OIDC 身份提供商登录自动创建的账号，凭据由 IdP 校验 |
 | WEB | Web 自助注册账号（预留，当前未启用注册流程） |
+
+### 认证方式
+
+Web 门户与管理界面各自独立配置的登录方式（配置值小写），用于控制登录页展示与后端认证准入。
+
+| 值 | 说明 |
+|---|---|
+| local | 本地账号密码认证 |
+| ldap | LDAP 目录账号密码认证 |
+| oidc | OIDC 单点登录认证 |
 
 ### 命名空间角色
 

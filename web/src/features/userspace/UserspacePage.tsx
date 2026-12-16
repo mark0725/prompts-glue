@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "@/api";
 import { useAuthStore } from "@/store/auth";
 import { useDictStore } from "@/store/dict";
@@ -11,6 +11,7 @@ import type { AccessToken, GenerationRecord, NamespaceSummary, PackageSummary } 
 type Tab = "packages" | "stars" | "namespaces" | "history" | "tokens" | "prefs";
 
 export function UserspacePage() {
+  const navigate = useNavigate();
   const { user, logout } = useAuthStore();
   const dicts = useDictStore((s) => s.dicts);
   const label = (group: string, value?: string) => (dicts[group] ?? []).find((i) => i.value === (value ?? ""))?.label ?? (value ?? "");
@@ -44,7 +45,7 @@ export function UserspacePage() {
             <p className="mt-1 text-sm text-muted-foreground">@{user.username}</p>
             <p className="text-xs text-muted-foreground">最近登录 {(user.last_login_at || "").slice(0, 16).replace("T", " ") || "—"}</p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => { logout(); toast("已退出登录", "info"); }}>退出登录</Button>
+          <Button variant="outline" size="sm" onClick={() => { navigate("/", { replace: true }); logout(); toast("已退出登录", "info"); }}>退出登录</Button>
         </div>
       </Card>
 

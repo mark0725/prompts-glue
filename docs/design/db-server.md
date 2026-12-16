@@ -52,10 +52,10 @@ Server 数据库用于支撑 prompts-glue 后端服务的提示词包注册、�
 | username | 字符串 | 是 | 用户名，唯一 |
 | email | 字符串 | 否 | 邮箱，非空时唯一（空邮箱存为 NULL，不参与唯一性比较），可用于登录 |
 | display_name | 字符串 | 否 | 展示名称 |
-| password_hash | 字符串 | 否 | 密码摘要，本地来源用户必填；LDAP 来源用户为空（凭据由目录校验） |
+| password_hash | 字符串 | 否 | 密码摘要，本地来源用户必填；LDAP 与 OIDC 来源用户为空（凭据由外部身份源校验） |
 | status | 账号状态 | 是 | 取值见 dicts.md 中的”账号状态” |
-| source | 账号来源 | 是 | 取值见 dicts.md 中的”账号来源”（LOCAL/LDAP/WEB） |
-| external_id | 字符串 | 否 | 外部身份标识，LDAP 来源为用户 DN |
+| source | 账号来源 | 是 | 取值见 dicts.md 中的”账号来源”（LOCAL/LDAP/OIDC/WEB） |
+| external_id | 字符串 | 否 | 外部身份标识，LDAP 来源为用户 DN，OIDC 来源为 `{issuer}\|{sub}` |
 | last_login_at | UTC 时间 | 否 | 最近登录时间 |
 | created_at | UTC 时间 | 是 | 创建时间 |
 | updated_at | UTC 时间 | 是 | 更新时间 |
@@ -82,10 +82,10 @@ web 用户授权由资源归属与命名空间成员决定，不持有全局角�
 | username | 字符串 | 是 | 用户名，唯一 |
 | email | 字符串 | 否 | 邮箱，非空时唯一 |
 | display_name | 字符串 | 否 | 展示名称 |
-| password_hash | 字符串 | 否 | 密码摘要，本地来源用户必填 |
+| password_hash | 字符串 | 否 | 密码摘要，本地来源用户必填；LDAP 与 OIDC 来源用户为空 |
 | status | 账号状态 | 是 | 取值见 dicts.md 中的”账号状态” |
-| source | 账号来源 | 是 | 取值 LOCAL/LDAP（管理用户不支持 web 自注册来源） |
-| external_id | 字符串 | 否 | 外部身份标识，LDAP 来源为用户 DN |
+| source | 账号来源 | 是 | 取值 LOCAL/LDAP/OIDC（管理用户不支持 web 自注册来源） |
+| external_id | 字符串 | 否 | 外部身份标识，LDAP 来源为用户 DN，OIDC 来源为 `{issuer}\|{sub}` |
 | role | 管理角色 | 是 | 取值见 dicts.md 中的”管理角色”（默认 ADMIN） |
 | last_login_at | UTC 时间 | 否 | 最近登录时间 |
 | created_at | UTC 时间 | 是 | 创建时间 |
