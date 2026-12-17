@@ -215,7 +215,8 @@ hub-server 配置规范：配置文件支持 YAML/JSON/TOML（按扩展名识别
 | `HUB_OIDC__ISSUER` / `HUB_OIDC__CLIENT_ID` / `HUB_OIDC__CLIENT_SECRET` | OIDC Provider 地址与客户端凭据（任一端启用 `oidc` 时 `issuer` 与 `client_id` 必填） |
 | `HUB_OIDC__DISPLAY_NAME` / `HUB_OIDC__WEB_REDIRECT_URI` / `HUB_OIDC__MANAGER_REDIRECT_URI` | OIDC 展示名称（默认 `OIDC`）及可选的 Web/Manager 回调地址（默认按当前请求来源自动推导） |
 | `HUB_LLM__MODEL` / `HUB_LLM__API_BASE` / `HUB_LLM__API_KEY` | 实时生成与复合提示词计算使用的语言模型配置　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　|
-| `HUB_LDAP__ENABLE`　　　　　　　　　　　　　　　　　　　　　| 是否启用 LDAP 用户同步与登录验证，默认 `false`　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　|
+| `HUB_LDAP__ENABLE` | LDAP 模块总开关，默认 `false`；为 `false` 时禁用整个 LDAP 模块 |
+| `HUB_LDAP__SYNC` | 是否开启 LDAP 通讯录同步，默认 `false`；仅在 `HUB_LDAP__ENABLE=true` 时生效，为 `false` 时不同步通讯录 |
 | `HUB_LDAP__HOST` / `HUB_LDAP__PORT`　　　　　　　　　　　　 | LDAP 服务地址与端口　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　 |
 | `HUB_LDAP__BIND_DN` / `HUB_LDAP__BIND_PASSWORD`　　　　　　 | 同步用服务账号 DN 与密码　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　|
 | `HUB_LDAP__SEARCH_DN`　　　　　　　　　　　　　　　　　　　 | 用户搜索基准 DN　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　 |

@@ -56,12 +56,15 @@ func NewService(cfg config.LDAPConfig, db *gorm.DB, log *slog.Logger) *Service {
 // Enabled 返回 LDAP 是否启用。
 func (s *Service) Enabled() bool { return s.cfg.Enable }
 
-// Sync 执行一次用户同步。enable=false 时直接返回空统计。每个目标表各自一个事务，
+// SyncEnabled 返回是否启用 LDAP 通讯录同步（需同时开启 enable 与 sync）。
+func (s *Service) SyncEnabled() bool { return s.cfg.Enable && s.cfg.Sync }
+
+// Sync 执行一次用户同步。enable=false 或 sync=false 时直接返回空统计。每个目标表各自一个事务，
 // 单条记录失败只记录到 stats.Errors 并继续，不影响其余记录。
 func (s *Service) Sync(ctx context.Context) (SyncStats, error) {
 	stats := SyncStats{}
-	if !s.cfg.Enable {
-		s.log.Debug("ldap sync skipped: disabled")
+	if !s.cfg.Enable || !s.cfg.Sync {
+		s.log.Debug("ldap sync skipped: disabled", "enable", s.cfg.Enable, "sync", s.cfg.Sync)
 		return stats, nil
 	}
 	if s.cfg.Host == "" || s.cfg.SearchDN == "" {

@@ -149,7 +149,8 @@ web 用户可在个人中心创建个人访问令牌（PAT），默认不过期�
 | limits.page_size_max | 分页大小上限 |
 | limits.expression_length | 表达式长度上限 |
 | logging.level | 日志级别 |
-| ldap.enable | 是否启用 LDAP 同步与登录验证 |
+| ldap.enable | LDAP 模块总开关，默认 `false`；为 `false` 时禁用整个 LDAP 模块（包括通讯录同步与 LDAP 登录验证） |
+| ldap.sync | 是否开启 LDAP 通讯录同步，默认 `false`；仅在 `ldap.enable=true` 且 `ldap.sync=true` 时同步通讯录 |
 | ldap.host / ldap.port | LDAP 服务地址与端口 |
 | ldap.bind_dn / ldap.bind_password | 同步用的服务账号 DN 与密码 |
 | ldap.search_dn | 用户搜索基准 DN |

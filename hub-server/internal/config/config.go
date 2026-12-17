@@ -120,11 +120,12 @@ type LoggingConfig struct {
 	Level string `yaml:"level" json:"level" toml:"level"`
 }
 
-// LDAPConfig 描述 LDAP 连接与用户同步配置。LDAP 作为企业外部身份源，
-// 默认将用户同步到 manager_users 表；在 sync_targets 中加入 "web" 时也同步到 users（web）表。
+// LDAPConfig 描述 LDAP 模块配置。Enable 为 LDAP 模块总开关；Sync 控制是否开启通讯录同步（默认 false）。
+// 通讯录同步默认写入 manager_users 表；在 sync_targets 中加入 "web" 时也同步到 users（web）表。
 // LDAP 来源用户登录时以 external_id（DN）+ 密码走 LDAP bind 验证，不使用本地密码摘要。
 type LDAPConfig struct {
 	Enable               bool     `yaml:"enable" json:"enable" toml:"enable"`
+	Sync                 bool     `yaml:"sync" json:"sync" toml:"sync"`
 	Host                 string   `yaml:"host" json:"host" toml:"host"`
 	Port                 int      `yaml:"port" json:"port" toml:"port"`
 	BindDN               string   `yaml:"bind_dn" json:"bind_dn" toml:"bind_dn"`

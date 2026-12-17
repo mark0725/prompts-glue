@@ -1,6 +1,7 @@
 package ldap
 
 import (
+	"context"
 	"testing"
 
 	"github.com/go-ldap/ldap/v3"
@@ -73,5 +74,29 @@ func TestTargets(t *testing.T) {
 		if m != c.manager || w != c.web {
 			t.Errorf("targets=%v: got manager=%v web=%v, want manager=%v web=%v", c.targets, m, w, c.manager, c.web)
 		}
+	}
+}
+
+func TestSyncSkippedWhenSyncDisabled(t *testing.T) {
+	// enable=true 且 sync=false 时不执行通讯录同步，也不校验 host/search_dn，直接返回空统计。
+	svc := NewService(config.LDAPConfig{Enable: true, Sync: false}, nil, nil)
+	if svc.SyncEnabled() {
+		t.Fatal("expected SyncEnabled()=false when sync=false")
+	}
+	stats, err := svc.Sync(context.Background())
+	if err != nil {
+		t.Fatalf("expected nil error when sync=false, got %v", err)
+	}
+	if stats.SyncedManager != 0 || stats.SyncedWeb != 0 || stats.Skipped != 0 || len(stats.Errors) != 0 {
+		t.Fatalf("expected empty stats, got %+v", stats)
+	}
+
+	// enable=true 且 sync=true 时才进入同步流程（缺少 host/search_dn 时报错）。
+	svcEnabled := NewService(config.LDAPConfig{Enable: true, Sync: true}, nil, nil)
+	if !svcEnabled.SyncEnabled() {
+		t.Fatal("expected SyncEnabled()=true when enable=true and sync=true")
+	}
+	if _, err := svcEnabled.Sync(context.Background()); err == nil {
+		t.Fatal("expected error when sync=true and host/search_dn empty")
 	}
 }

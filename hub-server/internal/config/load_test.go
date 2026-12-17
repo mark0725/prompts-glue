@@ -328,3 +328,30 @@ func TestValidateAuthMethodsErrors(t *testing.T) {
 		t.Fatal("expected error when only ldap enabled but ldap.enable=false")
 	}
 }
+
+func TestLDAPSyncConfig(t *testing.T) {
+	if Default().LDAP.Sync {
+		t.Fatal("ldap.sync default should be false")
+	}
+	t.Setenv("HUB_LDAP__SYNC", "true")
+	cfg, err := Load("", nil)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.LDAP.Sync {
+		t.Fatal("expected HUB_LDAP__SYNC=true to set ldap.sync=true")
+	}
+
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	RegisterFlags(fs)
+	if err := fs.Parse([]string{"--ldap-sync=false"}); err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	cfg, err = Load("", fs)
+	if err != nil {
+		t.Fatalf("Load with flag: %v", err)
+	}
+	if cfg.LDAP.Sync {
+		t.Fatal("expected --ldap-sync=false to override env")
+	}
+}

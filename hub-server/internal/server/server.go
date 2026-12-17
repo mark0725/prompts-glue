@@ -159,9 +159,10 @@ func (s *Server) listenerSpecs() ([]listenerSpec, error) {
 	return specs, nil
 }
 
-// startLDAPSync 在 LDAP 启用时启动同步：先立即同步一次，再按周期定时同步。
+// startLDAPSync 在 LDAP 及通讯录同步均启用时启动同步：先立即同步一次，再按周期定时同步。
 func (s *Server) startLDAPSync() {
-	if !s.cfg.LDAP.Enable {
+	if !s.cfg.LDAP.Enable || !s.cfg.LDAP.Sync {
+		s.logger.Debug("ldap sync worker skipped", "enable", s.cfg.LDAP.Enable, "sync", s.cfg.LDAP.Sync)
 		return
 	}
 	s.wg.Add(1)

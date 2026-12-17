@@ -37,6 +37,7 @@ services:
       HUB_LLM__API_BASE: ${HUB_LLM__API_BASE:-}
       HUB_LLM__API_KEY: ${HUB_LLM__API_KEY:-}
       HUB_LDAP__ENABLE: ${HUB_LDAP__ENABLE:-true}
+      HUB_LDAP__SYNC: ${HUB_LDAP__SYNC:-false}
       HUB_LDAP__HOST: ${HUB_LDAP__HOST:-}
       HUB_LDAP__PORT: ${HUB_LDAP__PORT:-389}
       HUB_LDAP__BIND_DN: ${HUB_LDAP__BIND_DN:-}
