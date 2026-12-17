@@ -42,3 +42,7 @@ manager/dist/
 # Editor/IDE
 # .idea/
 # .vscode/
+
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
