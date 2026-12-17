@@ -75,6 +75,11 @@ CICD: 代码提交，github workflow自动编译不同环境的版本。
 
 {{template(dev-backend-config){应用同时支持配置文件、环境变量、命令行参数配置,环境变量前缀:HUB_}}}
 
+## 部署规范
+
+### k8s
+{{dev-k8s-charts-rule}}
+
 {{doc-design-rule}}
 
 {{dev-project-rule-base}}
